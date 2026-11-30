@@ -179,7 +179,7 @@
     },
     "exchangeBefehl": {
       "type": "string",
-      "value": "[concat('Invoke-WebRequest ', variables('ablage'), '/exchange-rechte.ps1 -OutFile exchange-rechte.ps1; ./exchange-rechte.ps1 -FunctionApp ', variables('functionAppName'), ' -Postfach ', toLower(trim(parameters('postfach'))))]"
+      "value": "[concat('Invoke-WebRequest ', variables('ablage'), '/exchange-rechte.ps1 -OutFile exchange-rechte.ps1; ./exchange-rechte.ps1 -FunctionApp ', variables('functionAppName'), ' -Abo ', subscription().subscriptionId, ' -Postfach ', toLower(trim(parameters('postfach'))))]"
     }
   }
 }

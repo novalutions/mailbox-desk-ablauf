@@ -11,11 +11,13 @@ Ausführen in der Azure Cloud Shell (PowerShell). Anmelden mit einem Konto mit O
 bzw. Globaler Administrator.
 
 Aufruf:
-  ./exchange-rechte.ps1 -FunctionApp func-mailboxdesk-abc123 -Postfach support@firma.de, vertrieb@firma.de
+  ./exchange-rechte.ps1 -FunctionApp func-mailboxdesk-abc123 -Abo <Abonnement-ID> -Postfach support@firma.de, vertrieb@firma.de
+  -Abo ist das Abonnement der Function App (steht im fertigen Befehl aus den Ausgaben). Ohne -Abo gilt das Standard-Abo der Cloud Shell.
   Ist CustomAttribute15 schon anders belegt, eine freie Nummer wählen, z. B. -Feld 14
 #>
 param(
     [Parameter(Mandatory = $true)][string]$FunctionApp,
+    [string]$Abo,
     [Parameter(Mandatory = $true)][string[]]$Postfach,
     [ValidateRange(1, 15)][int]$Feld = 15
 )
@@ -28,6 +30,9 @@ $scopeName = 'Mailbox Desk Postfaecher'
 $rolle = 'Application Mail Full Access'
 # Name je Function App, damit eine frühere Installation im selben Tenant nicht als vorhanden gilt
 $zuweisung = "Mailbox Desk $FunctionApp"
+# Abonnement der Function App, sonst sucht az im Standard-Abo der Cloud Shell (kann ein anderes sein)
+$aboArg = @()
+if ($Abo) { $aboArg = @('--subscription', $Abo) }
 
 function Show-ExchangeHinweis {
     Write-Host ''
@@ -39,13 +44,13 @@ function Show-ExchangeHinweis {
 
 try {
     # a) Function App und Identität per az holen
-    $principalId = (az resource list --name $FunctionApp --resource-type Microsoft.Web/sites --query "[0].identity.principalId" -o tsv 2>$null)
+    $principalId = (az resource list @aboArg --name $FunctionApp --resource-type Microsoft.Web/sites --query "[0].identity.principalId" -o tsv 2>$null)
     if ($LASTEXITCODE -ne 0) { throw 'az konnte nicht abgefragt werden. Mit "az login" anmelden.' }
     $principalId = "$principalId".Trim()
     if (-not $principalId) {
-        $gefunden = (az resource list --name $FunctionApp --resource-type Microsoft.Web/sites --query "[0].name" -o tsv 2>$null)
+        $gefunden = (az resource list @aboArg --name $FunctionApp --resource-type Microsoft.Web/sites --query "[0].name" -o tsv 2>$null)
         if (-not "$gefunden".Trim()) {
-            throw "Function App '${FunctionApp}' nicht gefunden. Name prüfen oder mit 'az account set --subscription <Abo>' das richtige Abonnement wählen."
+            throw "Function App '${FunctionApp}' nicht gefunden. Name und Abonnement prüfen (-Abo bzw. den fertigen Befehl aus den Ausgaben der Bereitstellung verwenden)."
         }
         throw "Die Function App '${FunctionApp}' hat keine systemzugewiesene Identität (Function App > Identität > Systemzugewiesen > Ein)."
     }
@@ -56,7 +61,7 @@ try {
     $appId = "$appId".Trim()
 
     # b) Überblick vor dem Ändern
-    $konto = az account show --query "{user:user.name, abo:name, tenant:tenantId}" -o json | ConvertFrom-Json
+    $konto = az account show @aboArg --query "{user:user.name, abo:name, tenant:tenantId}" -o json | ConvertFrom-Json
     Write-Host ''
     Write-Host 'Azure-Konto:  ' $konto.user
     Write-Host 'Abonnement:   ' $konto.abo
