@@ -45,7 +45,7 @@ function Show-ExchangeHinweis {
 try {
     # a) Function App und Identität per az holen
     $principalId = (az resource list @aboArg --name $FunctionApp --resource-type Microsoft.Web/sites --query "[0].identity.principalId" -o tsv 2>$null)
-    if ($LASTEXITCODE -ne 0) { throw 'az konnte nicht abgefragt werden. Mit "az login" anmelden.' }
+    if ($LASTEXITCODE -ne 0) { throw 'az konnte nicht abgefragt werden. Anmeldung (az login) und Abonnement (-Abo) prüfen.' }
     $principalId = "$principalId".Trim()
     if (-not $principalId) {
         $gefunden = (az resource list @aboArg --name $FunctionApp --resource-type Microsoft.Web/sites --query "[0].name" -o tsv 2>$null)
@@ -171,7 +171,10 @@ try {
     }
     Write-Host ''
     Write-Host 'Im Ablauf greifen neue Rechte nach 30 Minuten bis 2 Stunden.'
-    if (-not $alleOk) { exit 1 }
+    if (-not $alleOk) {
+        Write-Host 'Wurde ein Postfach gerade erst markiert, kann die Prüfung einige Minuten hinterherhängen. Dann das Skript in 10 Minuten erneut ausführen, es ändert nichts doppelt.' -ForegroundColor Yellow
+        exit 1
+    }
 }
 catch {
     Write-Host ''
