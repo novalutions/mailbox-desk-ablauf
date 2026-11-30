@@ -34,6 +34,40 @@ $zuweisung = "Mailbox Desk $FunctionApp"
 $aboArg = @()
 if ($Abo) { $aboArg = @('--subscription', $Abo) }
 
+function Show-Banner {
+    $zeilen = @(
+        '███╗   ██╗ ██████╗ ██╗   ██╗ █████╗ ██╗     ██╗   ██╗████████╗██╗ ██████╗ ███╗   ██╗███████╗'
+        '████╗  ██║██╔═══██╗██║   ██║██╔══██╗██║     ██║   ██║╚══██╔══╝██║██╔═══██╗████╗  ██║██╔════╝'
+        '██╔██╗ ██║██║   ██║██║   ██║███████║██║     ██║   ██║   ██║   ██║██║   ██║██╔██╗ ██║███████╗'
+        '██║╚██╗██║██║   ██║╚██╗ ██╔╝██╔══██║██║     ██║   ██║   ██║   ██║██║   ██║██║╚██╗██║╚════██║'
+        '██║ ╚████║╚██████╔╝ ╚████╔╝ ██║  ██║███████╗╚██████╔╝   ██║   ██║╚██████╔╝██║ ╚████║███████║'
+        '╚═╝  ╚═══╝ ╚═════╝   ╚═══╝  ╚═╝  ╚═╝╚══════╝ ╚═════╝    ╚═╝   ╚═╝ ╚═════╝ ╚═╝  ╚═══╝╚══════╝'
+    )
+    # Firmenfarben von oben nach unten (#AD87FF → #7458E8 → #6721FF); ohne 24-Bit-Farben die nächsten der 256 Standardfarben
+    $rgb = @('173;135;255', '154;119;247', '135;104;239', '116;88;232', '109;61;243', '103;33;255')
+    $farbe256 = @(141, 141, 135, 99, 99, 93)
+    $esc = [char]27
+
+    $farbig = $false
+    try { $farbig = [bool]$Host.UI.SupportsVirtualTerminal -and -not $env:NO_COLOR } catch { $farbig = $false }
+    $echtfarben = $env:COLORTERM -in @('truecolor', '24bit')
+    $breite = 0
+    try { $breite = $Host.UI.RawUI.WindowSize.Width } catch { $breite = 0 }
+
+    Write-Host ''
+    if ($breite -gt $zeilen[0].Length) {
+        for ($i = 0; $i -lt $zeilen.Count; $i++) {
+            if (-not $farbig) { Write-Host $zeilen[$i] }
+            elseif ($echtfarben) { Write-Host "$esc[38;2;$($rgb[$i])m$($zeilen[$i])$esc[0m" }
+            else { Write-Host "$esc[38;5;$($farbe256[$i])m$($zeilen[$i])$esc[0m" }
+        }
+    }
+    # Schmales Fenster oder Breite unbekannt: nur der Name in einer Zeile
+    elseif ($farbig) { Write-Host "$esc[1;38;5;99mnovalutions$esc[0m" }
+    else { Write-Host 'novalutions' }
+    Write-Host 'Mailbox Desk · Exchange-Rechte einrichten' -ForegroundColor DarkGray
+}
+
 function Show-ExchangeHinweis {
     Write-Host ''
     Write-Host 'Das angemeldete Konto hat in Exchange nicht die nötige Rolle.' -ForegroundColor Yellow
@@ -41,6 +75,8 @@ function Show-ExchangeHinweis {
     Write-Host '- Bei PIM die Rolle zuerst aktivieren.'
     Write-Host '- Dann Disconnect-ExchangeOnline ausführen und das Skript neu starten (Anmeldung mit Code).'
 }
+
+Show-Banner
 
 try {
     # a) Function App und Identität per az holen
