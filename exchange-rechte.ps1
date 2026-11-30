@@ -1,0 +1,176 @@
+<#
+Mailbox Desk: Rechte der Azure Function in Exchange Online einrichten (RBAC for Applications).
+
+Die Function App meldet sich mit ihrer verwalteten Identität bei Graph an. Das Skript sorgt dafür,
+dass diese Identität nur die angegebenen Postfächer lesen und daraus senden darf:
+Postfächer markieren (CustomAttribute15 = MailboxDesk, mit -Feld eine andere Nummer 1-15), Bereich anlegen, Identität in Exchange
+bekannt machen, Rolle "Application Mail Full Access" auf den Bereich zuweisen, Ergebnis prüfen.
+Jeder Schritt lässt sich wiederholen, ein zweiter Lauf ändert nichts.
+
+Ausführen in der Azure Cloud Shell (PowerShell). Anmelden mit einem Konto mit Organization Management
+bzw. Globaler Administrator.
+
+Aufruf:
+  ./exchange-rechte.ps1 -FunctionApp func-mailboxdesk-abc123 -Postfach support@firma.de, vertrieb@firma.de
+  Ist CustomAttribute15 schon anders belegt, eine freie Nummer wählen, z. B. -Feld 14
+#>
+param(
+    [Parameter(Mandatory = $true)][string]$FunctionApp,
+    [Parameter(Mandatory = $true)][string[]]$Postfach,
+    [ValidateRange(1, 15)][int]$Feld = 15
+)
+
+$ErrorActionPreference = 'Stop'
+
+$markierung = 'MailboxDesk'
+$attribut = "CustomAttribute$Feld"
+$scopeName = 'Mailbox Desk Postfaecher'
+$rolle = 'Application Mail Full Access'
+# Name je Function App, damit eine frühere Installation im selben Tenant nicht als vorhanden gilt
+$zuweisung = "Mailbox Desk $FunctionApp"
+
+function Show-ExchangeHinweis {
+    Write-Host ''
+    Write-Host 'Das angemeldete Konto hat in Exchange nicht die nötige Rolle.' -ForegroundColor Yellow
+    Write-Host '- Das Konto braucht Organization Management bzw. Globaler Administrator.'
+    Write-Host '- Bei PIM die Rolle zuerst aktivieren.'
+    Write-Host '- Dann Disconnect-ExchangeOnline ausführen und das Skript neu starten (Anmeldung mit Code).'
+}
+
+try {
+    # a) Function App und Identität per az holen
+    $principalId = (az resource list --name $FunctionApp --resource-type Microsoft.Web/sites --query "[0].identity.principalId" -o tsv 2>$null)
+    if ($LASTEXITCODE -ne 0) { throw 'az konnte nicht abgefragt werden. Mit "az login" anmelden.' }
+    $principalId = "$principalId".Trim()
+    if (-not $principalId) {
+        $gefunden = (az resource list --name $FunctionApp --resource-type Microsoft.Web/sites --query "[0].name" -o tsv 2>$null)
+        if (-not "$gefunden".Trim()) {
+            throw "Function App '${FunctionApp}' nicht gefunden. Name prüfen oder mit 'az account set --subscription <Abo>' das richtige Abonnement wählen."
+        }
+        throw "Die Function App '${FunctionApp}' hat keine systemzugewiesene Identität (Function App > Identität > Systemzugewiesen > Ein)."
+    }
+    $appId = (az ad sp show --id $principalId --query appId -o tsv 2>$null)
+    if ($LASTEXITCODE -ne 0 -or -not "$appId".Trim()) {
+        throw "Die Anwendungs-ID zur Identität ${principalId} konnte nicht gelesen werden (Abo/Tenant prüfen, az ad sp show)."
+    }
+    $appId = "$appId".Trim()
+
+    # b) Überblick vor dem Ändern
+    $konto = az account show --query "{user:user.name, abo:name, tenant:tenantId}" -o json | ConvertFrom-Json
+    Write-Host ''
+    Write-Host 'Azure-Konto:  ' $konto.user
+    Write-Host 'Abonnement:   ' $konto.abo
+    Write-Host 'Function App: ' $FunctionApp
+    Write-Host 'principalId:  ' $principalId
+    Write-Host 'appId:        ' $appId
+    Write-Host 'Postfächer:   ' ($Postfach -join ', ')
+    Write-Host ''
+
+    # c) Exchange verbinden und Berechtigung prüfen
+    $verbunden = $false
+    try { $verbunden = [bool](Get-ConnectionInformation | Where-Object { $_.State -eq 'Connected' }) } catch { $verbunden = $false }
+    if (-not $verbunden) {
+        Connect-ExchangeOnline -Device -ShowBanner:$false
+    }
+    $fehlend = @('New-ManagementScope', 'New-ManagementRoleAssignment', 'New-ServicePrincipal') |
+        Where-Object { -not (Get-Command $_ -ErrorAction SilentlyContinue) }
+    if ($fehlend) {
+        Write-Host ('Fehlende Befehle: ' + ($fehlend -join ', ')) -ForegroundColor Red
+        Show-ExchangeHinweis
+        exit 1
+    }
+    $exo = Get-ConnectionInformation | Select-Object -First 1
+    Write-Host 'Exchange-Konto:' $exo.UserPrincipalName
+    Write-Host ''
+
+    # d) Organisation für RBAC anpassen, falls noch nie geschehen
+    if ((Get-OrganizationConfig).IsDehydrated) {
+        Write-Host 'Organisation ist noch nicht angepasst, führe Enable-OrganizationCustomization aus ...'
+        Enable-OrganizationCustomization
+        Write-Host 'Hinweis: Das kann einige Minuten dauern. Bei Fehlern danach Disconnect-ExchangeOnline und das Skript neu starten.' -ForegroundColor Yellow
+    }
+
+    # e) Postfächer markieren (nichts überschreiben)
+    foreach ($adresse in $Postfach) {
+        $mbx = try { Get-Mailbox -Identity $adresse -ErrorAction Stop } catch { $null }
+        if (-not $mbx) { throw "Postfach '${adresse}' nicht gefunden." }
+        $wert = "$($mbx.$attribut)"
+        if (-not $wert) {
+            $setzen = @{ Identity = $adresse; $attribut = $markierung }
+            Set-Mailbox @setzen
+            Write-Host "Markiert: ${adresse}"
+        }
+        elseif ($wert -eq $markierung) {
+            Write-Host "Schon markiert: ${adresse}"
+        }
+        else {
+            throw "${attribut} von '${adresse}' ist schon mit '${wert}' belegt, nichts wurde geändert. Eine freie Nummer von 1 bis 15 wählen und das Skript mit -Feld <Nummer> erneut starten."
+        }
+    }
+
+    # f) Bereich, Identität, Rollenzuweisung
+    $bereich = try { Get-ManagementScope -Identity $scopeName -ErrorAction Stop } catch { $null }
+    if (-not $bereich) {
+        New-ManagementScope -Name $scopeName -RecipientRestrictionFilter "${attribut} -eq '${markierung}'" | Out-Null
+        Write-Host "Bereich angelegt: ${scopeName}"
+    }
+    elseif ("$($bereich.RecipientFilter)" -notlike "*${attribut} *") {
+        throw "Den Bereich '${scopeName}' gibt es schon, er prüft aber ein anderes Feld ($($bereich.RecipientFilter)). Das Skript mit derselben Nummer wie beim ersten Mal starten (-Feld)."
+    }
+    else { Write-Host "Bereich vorhanden: ${scopeName}" }
+
+    # try nur per Zuweisung als Ausdruck nutzbar, nicht in Klammern
+    $sp = try { Get-ServicePrincipal -Identity $principalId -ErrorAction Stop } catch { $null }
+    if (-not $sp) {
+        New-ServicePrincipal -AppId $appId -ObjectId $principalId -DisplayName "Mailbox Desk $FunctionApp" | Out-Null
+        Write-Host 'Identität in Exchange angelegt.'
+    }
+    else { Write-Host 'Identität in Exchange vorhanden.' }
+
+    $vorhanden = try {
+        Get-ManagementRoleAssignment -RoleAssignee $principalId -ErrorAction Stop |
+            Where-Object { "$($_.Role)" -eq $rolle -and "$($_.CustomResourceScope)" -eq $scopeName }
+    } catch { $null }
+    if (-not $vorhanden) {
+        try {
+            New-ManagementRoleAssignment -Name $zuweisung -App $principalId -Role $rolle -CustomResourceScope $scopeName | Out-Null
+            Write-Host "Rolle zugewiesen: ${rolle}"
+        }
+        catch {
+            if ($_.Exception.Message -like '*delegating role assignment*') {
+                Show-ExchangeHinweis
+                exit 1
+            }
+            # Zweiter Lauf, wenn die Suche oben die Zuweisung nicht gefunden hat
+            if ($_.Exception.Message -like '*already exists*') {
+                Write-Host "Rollenzuweisung vorhanden: ${rolle}"
+            }
+            else { throw }
+        }
+    }
+    else { Write-Host "Rollenzuweisung vorhanden: ${rolle}" }
+
+    # g) Prüfung
+    Write-Host ''
+    Write-Host 'Prüfung:'
+    $alleOk = $true
+    foreach ($adresse in $Postfach) {
+        $ok = $false
+        try {
+            $ergebnis = Test-ServicePrincipalAuthorization -Identity $principalId -Resource $adresse
+            $ok = [bool]($ergebnis | Where-Object { $_.RoleName -eq $rolle -and $_.InScope })
+        }
+        catch { Write-Host "  Prüfung für ${adresse} fehlgeschlagen: $($_.Exception.Message)" -ForegroundColor Yellow }
+        if ($ok) { Write-Host "  OK        ${adresse}" -ForegroundColor Green }
+        else { Write-Host "  NICHT OK  ${adresse}" -ForegroundColor Red; $alleOk = $false }
+    }
+    Write-Host ''
+    Write-Host 'Im Ablauf greifen neue Rechte nach 30 Minuten bis 2 Stunden.'
+    if (-not $alleOk) { exit 1 }
+}
+catch {
+    Write-Host ''
+    Write-Host "Fehler: $($_.Exception.Message)" -ForegroundColor Red
+    if ($_.Exception.Message -like '*delegating role assignment*') { Show-ExchangeHinweis }
+    exit 1
+}
