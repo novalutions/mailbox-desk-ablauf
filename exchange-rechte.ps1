@@ -206,7 +206,7 @@ try {
         else { Write-Host "  NICHT OK  ${adresse}" -ForegroundColor Red; $alleOk = $false }
     }
     Write-Host ''
-    Write-Host 'Im Ablauf greifen neue Rechte nach 30 Minuten bis 2 Stunden.'
+    Write-Host 'Im Ablauf greifen neue Rechte nach bis zu 3 Stunden. Bis dahin bekommen neue Mails keine Nummer, danach holt der Ablauf sie nach.'
     if (-not $alleOk) {
         Write-Host 'Wurde ein Postfach gerade erst markiert, kann die Prüfung einige Minuten hinterherhängen. Dann das Skript in 10 Minuten erneut ausführen, es ändert nichts doppelt.' -ForegroundColor Yellow
         exit 1
