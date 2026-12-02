@@ -20,9 +20,9 @@
     },
     "paketUrl": {
       "type": "string",
-      "defaultValue": "https://github.com/novalutions/mailbox-desk-ablauf/releases/download/v0.3.0/AzureFunction_MailboxDesk.zip",
+      "defaultValue": "https://github.com/novalutions/mailbox-desk-ablauf/releases/download/v0.3.1/AzureFunction_MailboxDesk.zip",
       "metadata": {
-        "description": "Adresse des Code-Pakets (ZIP). Standard: getestete Version 0.3.0. Nur leer lassen, wenn das Paket danach von Hand hochgeladen wird."
+        "description": "Adresse des Code-Pakets (ZIP). Standard: getestete Version 0.3.1. Nur leer lassen, wenn das Paket danach von Hand hochgeladen wird."
       }
     },
     "location": {
