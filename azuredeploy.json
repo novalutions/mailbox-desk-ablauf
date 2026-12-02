@@ -20,9 +20,9 @@
     },
     "paketUrl": {
       "type": "string",
-      "defaultValue": "https://github.com/novalutions/mailbox-desk-ablauf/releases/latest/download/AzureFunction_MailboxDesk.zip",
+      "defaultValue": "https://github.com/novalutions/mailbox-desk-ablauf/releases/download/v0.3.0/AzureFunction_MailboxDesk.zip",
       "metadata": {
-        "description": "Adresse des Code-Pakets (ZIP). Standard: neueste veröffentlichte Version. Nur leer lassen, wenn das Paket danach von Hand hochgeladen wird."
+        "description": "Adresse des Code-Pakets (ZIP). Standard: getestete Version 0.3.0. Nur leer lassen, wenn das Paket danach von Hand hochgeladen wird."
       }
     },
     "location": {
@@ -34,7 +34,7 @@
     }
   },
   "variables": {
-    "ablage": "https://raw.githubusercontent.com/novalutions/mailbox-desk-ablauf/main",
+    "ablage": "https://raw.githubusercontent.com/novalutions/mailbox-desk-ablauf/9240bcc9c93ef47a5549ca6c17562bb701b53d9e",
     "suffix": "[uniqueString(resourceGroup().id)]",
     "functionAppName": "[concat('func-mailboxdesk-', variables('suffix'))]",
     "planName": "[concat('plan-mailboxdesk-', variables('suffix'))]",
