@@ -53,12 +53,12 @@ jobs:
           hash=$(sha256sum AzureFunction_MailboxDesk.zip | cut -d' ' -f1)
           git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           {
-            git tag -l --format='%(contents:subject)%0a%0a%(contents:body)' "$GITHUB_REF_NAME"
+            git tag -l --format='%(contents)' "$GITHUB_REF_NAME" | sed '/^-----BEGIN/,$d'
             echo
             echo "SHA-256 \`AzureFunction_MailboxDesk.zip\`: \`$hash\`"
             echo
             echo "Gebaut von GitHub Actions aus Commit $GITHUB_SHA. Herkunft prüfen: \`gh attestation verify AzureFunction_MailboxDesk.zip -R $GITHUB_REPOSITORY\`"
-          } > notes.md
+          } | cat -s > notes.md
           # Erst Entwurf mit Paket, dann veröffentlichen: ab da lassen sich Paket und Tag nicht mehr ändern
           gh release create "$GITHUB_REF_NAME" AzureFunction_MailboxDesk.zip --draft --verify-tag --title "${GITHUB_REF_NAME#v}" --notes-file notes.md
           gh release edit "$GITHUB_REF_NAME" --draft=false
