@@ -1,0 +1,66 @@
+# Baut und testet das Paket bei jeder Änderung. Bei einem Versions-Tag (v1.2.3, annotiert, Text = Release-Notizen)
+# zusätzlich: Herkunftsnachweis, Release mit Prüfsumme anlegen und veröffentlichen (danach unveränderlich).
+name: Paket
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  paket:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write      # Release anlegen
+      id-token: write      # Herkunftsnachweis
+      attestations: write  # Herkunftsnachweis
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+
+      - name: Version passt zum Tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          test "$(node -p "require('./package.json').version")" = "$v" || { echo "package.json passt nicht zu $GITHUB_REF_NAME"; exit 1; }
+          grep -q "'Function $v'" src/run.ts || { echo "FUNCTION_VERSION passt nicht zu $GITHUB_REF_NAME"; exit 1; }
+
+      - run: npm run paket
+
+      - name: Herkunftsnachweis
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: AzureFunction_MailboxDesk.zip
+
+      - name: Release veröffentlichen
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          hash=$(sha256sum AzureFunction_MailboxDesk.zip | cut -d' ' -f1)
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          {
+            git tag -l --format='%(contents:subject)%0a%0a%(contents:body)' "$GITHUB_REF_NAME"
+            echo
+            echo "SHA-256 \`AzureFunction_MailboxDesk.zip\`: \`$hash\`"
+            echo
+            echo "Gebaut von GitHub Actions aus Commit $GITHUB_SHA. Herkunft prüfen: \`gh attestation verify AzureFunction_MailboxDesk.zip -R $GITHUB_REPOSITORY\`"
+          } > notes.md
+          # Erst Entwurf mit Paket, dann veröffentlichen: ab da lassen sich Paket und Tag nicht mehr ändern
+          gh release create "$GITHUB_REF_NAME" AzureFunction_MailboxDesk.zip --draft --verify-tag --title "${GITHUB_REF_NAME#v}" --notes-file notes.md
+          gh release edit "$GITHUB_REF_NAME" --draft=false
+          test "$(gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[0].digest')" = "sha256:$hash"
+          echo "SHA-256: $hash" >> "$GITHUB_STEP_SUMMARY"
